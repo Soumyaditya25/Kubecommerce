@@ -319,19 +319,34 @@ bash scripts/demo.sh
 
 ---
 
-## 🚢 Production Deployment (k3s VPS)
+## 🚢 Production Deployment (Automated VPS)
 
-1. Install k3s on your VPS: `curl -sfL https://get.k3s.io | sh -`
-2. Copy `kubeconfig` to your local machine
-3. Update `.env` with production values:
+We provide a script to automate deployment on any Ubuntu/Debian VPS (e.g., AWS EC2, DigitalOcean, Hetzner).
+
+**Prerequisites:**
+- A fresh VPS (Ubuntu 22.04+ recommended) with at least 2GB RAM / 2 vCPUs.
+- Root or sudo access.
+- Ports 80 and 443 open.
+
+**Steps:**
+1. SSH into your VPS.
+2. Clone the repo:
+   ```bash
+   git clone https://github.com/Soumyaditya25/Kubecommerce.git
+   cd Kubecommerce
    ```
-   DEFAULT_DOMAIN=yourdomain.com
-   DEFAULT_STORAGE_CLASS=longhorn
-   API_KEY=<strong-api-key>
+3. Run the deployment script:
+   ```bash
+   sudo bash scripts/deploy-vps.sh
    ```
-4. Deploy backend (Docker image or directly)
-5. Stores will use `values-prod.yaml` for production resource limits and TLS
-6. Configure DNS: `store-<id>.yourdomain.com` → VPS IP
+4. The script will:
+   - Install Docker, K3s, and Helm.
+   - Build backend/frontend images locally.
+   - Import images to K3s.
+   - Deploy the platform with your **Public IP** (via `nip.io`).
+5. Access your dashboard at `http://kubecommerce.<your-public-ip>.nip.io`
+
+**Manual method:** See `scripts/deploy-vps.sh` for exact commands.
 
 ---
 

@@ -10,7 +10,7 @@ backend:
     API_KEY: ""
     HELM_CHART_PATH: /app/charts/woocommerce
     HELM_TIMEOUT: "10m"
-    DEFAULT_DOMAIN: local.test
+    DEFAULT_DOMAIN: 127.0.0.1.nip.io
     WORKER_POLL_INTERVAL_MS: "5000"
     MAX_PARALLEL_PROVISION: "5"
     MAX_JOB_ATTEMPTS: "3"
@@ -32,7 +32,7 @@ frontend:
 ingress:
   enabled: true
   className: traefik
-  host: kubecommerce.local.test
+  host: kubecommerce.127.0.0.1.nip.io
   annotations: {}
 
 serviceAccount:
