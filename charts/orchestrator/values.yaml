@@ -1,0 +1,44 @@
+replicaCount: 1
+
+backend:
+  image:
+    repository: kubecommerce-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  port: 4000
+  env:
+    API_KEY: ""
+    HELM_CHART_PATH: /app/charts/woocommerce
+    HELM_TIMEOUT: "10m"
+    DEFAULT_DOMAIN: local.test
+    WORKER_POLL_INTERVAL_MS: "5000"
+    MAX_PARALLEL_PROVISION: "5"
+    MAX_JOB_ATTEMPTS: "3"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+frontend:
+  image:
+    repository: kubecommerce-frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  port: 80
+
+ingress:
+  enabled: true
+  className: traefik
+  host: kubecommerce.local.test
+  annotations: {}
+
+serviceAccount:
+  create: true
+  name: kubecommerce-provisioner
+  annotations: {}
+
+rbac:
+  create: true

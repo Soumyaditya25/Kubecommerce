@@ -1,0 +1,43 @@
+# Local development values for WooCommerce chart
+# Used with: helm upgrade --install <release> ./charts/woocommerce -f charts/woocommerce/values-local.yaml
+
+mariadb:
+  persistence:
+    storageClass: "local-path"
+    size: 1Gi
+
+persistence:
+  storageClass: "local-path"
+  size: 1Gi
+
+ingress:
+  className: traefik
+  # host is overridden per-store by the orchestrator
+
+wordpress:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 384Mi
+
+mariadb:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 384Mi
+
+resourceQuota:
+  enabled: false  # Less strict for local dev
+
+limitRange:
+  enabled: true
+  defaultCpu: 200m
+  defaultMemory: 256Mi
+  defaultRequestCpu: 50m
+  defaultRequestMemory: 64Mi

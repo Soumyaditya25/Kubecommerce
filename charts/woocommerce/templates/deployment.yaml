@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "woocommerce.fullname" . }}-wordpress
+  labels:
+    {{- include "woocommerce.labels" . | nindent 4 }}
+    app.kubernetes.io/component: wordpress
+spec:
+  replicas: {{ .Values.wordpress.replicas }}
+  selector:
+    matchLabels:
+      {{- include "woocommerce.wordpress.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "woocommerce.wordpress.selectorLabels" . | nindent 8 }}
+        {{- include "woocommerce.labels" . | nindent 8 }}
+    spec:
+      initContainers:
+        {{- if .Values.woocommerce.install }}
+        - name: wait-for-db
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Waiting for MariaDB to be ready..."
+              until nc -z {{ include "woocommerce.mariadb.serviceName" . }} 3306; do
+                echo "MariaDB not ready, sleeping 3s..."
+                sleep 3
+              done
+              echo "MariaDB is ready!"
+        {{- end }}
+      containers:
+        - name: wordpress
+          image: "{{ .Values.wordpress.image.repository }}:{{ .Values.wordpress.image.tag }}"
+          imagePullPolicy: {{ .Values.wordpress.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: {{ include "woocommerce.mariadb.serviceName" . }}
+            - name: WORDPRESS_DB_NAME
+              value: {{ .Values.mariadb.database | quote }}
+            - name: WORDPRESS_DB_USER
+              value: {{ .Values.mariadb.user | quote }}
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "woocommerce.secretName" . }}
+                  key: mariadb-password
+            - name: WORDPRESS_TABLE_PREFIX
+              value: "wp_"
+            {{- if .Values.ingress.enabled }}
+            {{- $port := .Values.wordpress.port | default "80" | toString -}}
+            {{- $wpUrl := printf "http://%s" .Values.ingress.host -}}
+            {{- if and (ne $port "80") (ne $port "443") -}}
+              {{- $wpUrl = printf "http://%s:%s" .Values.ingress.host $port -}}
+            {{- end }}
+            - name: WORDPRESS_CONFIG_EXTRA
+              value: |
+                define('WP_HOME', '{{ $wpUrl }}');
+                define('WP_SITEURL', '{{ $wpUrl }}');
+            {{- end }}
+          resources:
+            {{- toYaml .Values.wordpress.resources | nindent 12 }}
+          volumeMounts:
+            - name: wordpress-data
+              mountPath: /var/www/html/wp-content
+          livenessProbe:
+            httpGet:
+              path: /wp-login.php
+              port: http
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /wp-login.php
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      volumes:
+        - name: wordpress-data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "woocommerce.fullname" . }}-wp-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}

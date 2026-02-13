@@ -1,0 +1,108 @@
+# Default values for woocommerce chart
+# Each store gets its own release of this chart in a dedicated namespace
+
+# -- Store identifier (set by orchestrator)
+storeId: ""
+
+# -- WordPress image
+wordpress:
+  image:
+    repository: wordpress
+    tag: "6.4-apache"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # WordPress admin credentials (reference a K8s secret)
+  adminUser: admin
+  adminEmail: admin@example.com
+  # -- Name of existing secret containing 'wordpress-password' key
+  existingSecret: ""
+  # -- If no existingSecret, this is used (DO NOT commit real passwords)
+  adminPassword: "admin123"  # Default for local dev — change for production!
+  siteTitle: "My WooCommerce Store"
+
+# -- MariaDB StatefulSet
+mariadb:
+  image:
+    repository: mariadb
+    tag: "10.11"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+  database: wordpress
+  user: wordpress
+  # -- Name of existing secret containing 'mariadb-password' and 'mariadb-root-password' keys
+  existingSecret: ""
+  # -- Fallback passwords (DO NOT commit real passwords)
+  password: ""
+  rootPassword: ""
+  persistence:
+    size: 1Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+
+# -- WordPress persistent storage (uploads, plugins)
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+
+# -- Ingress configuration
+ingress:
+  enabled: true
+  className: traefik
+  host: "store.127.0.0.1.nip.io"
+  annotations: {}
+  tls: []
+  #  - secretName: store-tls
+  #    hosts:
+  #      - store.127.0.0.1.nip.io
+
+# -- Service configuration
+service:
+  type: ClusterIP
+  port: 80
+
+# -- Resource quotas for the namespace
+resourceQuota:
+  enabled: true
+  cpu: "1"
+  memory: 2Gi
+  pods: "10"
+  pvcs: "5"
+
+# -- Limit range defaults
+limitRange:
+  enabled: true
+  defaultCpu: 200m
+  defaultMemory: 256Mi
+  defaultRequestCpu: 50m
+  defaultRequestMemory: 128Mi
+
+# -- WooCommerce setup via WP-CLI init container
+woocommerce:
+  # Install and activate WooCommerce plugin
+  install: true
+  # Seed sample product for demo/testing
+  seedSampleProduct: true
+  sampleProductName: "Sample T-Shirt"
+  sampleProductPrice: "19.99"
+  # Enable Cash on Delivery for test checkout
+  enableCOD: true
+
+# -- Node selector, tolerations, affinity (optional)
+nodeSelector: {}
+tolerations: []
+affinity: {}

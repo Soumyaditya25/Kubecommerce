@@ -1,0 +1,30 @@
+Thank you for installing {{ .Chart.Name }}!
+
+Store ID: {{ .Values.storeId | default .Release.Name }}
+
+Your WooCommerce store is being set up in namespace: {{ .Release.Namespace }}
+
+{{- if .Values.ingress.enabled }}
+
+Storefront URL: http://{{ .Values.ingress.host }}
+Admin URL:      http://{{ .Values.ingress.host }}/wp-admin
+
+{{- if contains "local.test" .Values.ingress.host }}
+NOTE: Add "127.0.0.1 {{ .Values.ingress.host }}" to your /etc/hosts file.
+{{- end }}
+{{- end }}
+
+Admin credentials:
+  Username: {{ .Values.wordpress.adminUser }}
+  Password: (stored in Kubernetes Secret "{{ include "woocommerce.wpSecretName" . }}")
+    kubectl get secret {{ include "woocommerce.wpSecretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.wordpress-password}' | base64 -d
+
+The WooCommerce setup job will:
+1. Install WordPress
+2. Install and activate WooCommerce plugin
+3. Create a sample product ("{{ .Values.woocommerce.sampleProductName }}")
+4. Enable Cash on Delivery payment method
+
+Check setup job status:
+  kubectl get jobs -n {{ .Release.Namespace }}
+  kubectl logs job/{{ include "woocommerce.fullname" . }}-wc-setup -n {{ .Release.Namespace }}

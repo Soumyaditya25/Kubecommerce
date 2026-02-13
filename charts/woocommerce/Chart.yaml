@@ -1,0 +1,13 @@
+apiVersion: v2
+name: woocommerce
+description: A Helm chart for deploying an isolated WooCommerce store (WordPress + MariaDB)
+type: application
+version: 0.1.0
+appVersion: "6.4"
+keywords:
+  - woocommerce
+  - wordpress
+  - ecommerce
+  - mariadb
+maintainers:
+  - name: KubeCommerce Platform

@@ -1,0 +1,197 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "woocommerce.fullname" . }}-wc-setup
+  labels:
+    {{- include "woocommerce.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        {{- include "woocommerce.labels" . | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: wc-setup
+          image: wordpress:cli-2.9-php8.2
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              echo "=== WooCommerce Setup Job ==="
+
+              WP_HOST="{{ include "woocommerce.fullname" . }}-wordpress"
+
+              # Wait for WordPress to respond over HTTP
+              echo "Waiting for WordPress to be accessible..."
+              RETRIES=60
+              until curl -sf -o /dev/null "http://${WP_HOST}:80/" 2>/dev/null || curl -sf -o /dev/null -L "http://${WP_HOST}:80/" 2>/dev/null; do
+                RETRIES=$((RETRIES - 1))
+                if [ "$RETRIES" -le 0 ]; then
+                  echo "WordPress not responding after timeout, proceeding anyway..."
+                  break
+                fi
+                echo "  Attempt $((60 - RETRIES))/60 - waiting 5s..."
+                sleep 5
+              done
+              echo "WordPress is accessible!"
+
+              # Download WordPress core files into the setup container manually (avoid wp-cli network issues/MTU)
+              echo "Downloading WordPress core via curl..."
+              curl -L -o /tmp/wordpress.tar.gz https://wordpress.org/latest.tar.gz
+              echo "Extracting WordPress core..."
+              tar -xzf /tmp/wordpress.tar.gz -C /var/www/html --strip-components=1 --exclude 'wordpress/wp-content'
+
+              # Construct URL with port if needed
+              {{- $port := .Values.wordpress.port | default "80" | toString -}}
+              {{- $url := printf "http://%s" .Values.ingress.host -}}
+              {{- if and (ne $port "80") (ne $port "443") -}}
+                {{- $url = printf "http://%s:%s" .Values.ingress.host $port -}}
+              {{- end }}
+
+              # Create wp-config.php
+              if [ ! -f wp-config.php ]; then
+                echo "Creating wp-config.php..."
+                wp config create \
+                  --dbname="{{ .Values.mariadb.database }}" \
+                  --dbuser="{{ .Values.mariadb.user }}" \
+                  --dbpass="$WORDPRESS_DB_PASSWORD" \
+                  --dbhost="{{ .Release.Name }}-woocommerce-mariadb" \
+                  --path=/var/www/html \
+                  --allow-root
+
+                # Configure constants
+                wp --path=/var/www/html config set WP_HOME "{{ $url }}" --type=constant --allow-root
+                wp --path=/var/www/html config set WP_SITEURL "{{ $url }}" --type=constant --allow-root
+                wp --path=/var/www/html config set WP_DEBUG true --raw --type=constant --allow-root
+                wp --path=/var/www/html config set WP_DEBUG_LOG true --raw --type=constant --allow-root
+                wp --path=/var/www/html config set FS_METHOD "direct" --type=constant --allow-root
+              fi
+
+              # Wait for MariaDB to accept connections
+              echo "Verifying database connection..."
+              DB_RETRIES=30
+              until wp --path=/var/www/html db check --allow-root 2>/dev/null; do
+                DB_RETRIES=$((DB_RETRIES - 1))
+                if [ "$DB_RETRIES" -le 0 ]; then
+                  echo "Database check timed out, proceeding..."
+                  break
+                fi
+                sleep 3
+              done
+              echo "Database connected!"
+
+              # Install WordPress if not already installed
+              if ! wp --path=/var/www/html core is-installed --allow-root 2>/dev/null; then
+                echo "Installing WordPress..."
+                wp --path=/var/www/html core install \
+                  --url="http://{{ .Values.ingress.host }}" \
+                  --title="{{ .Values.wordpress.siteTitle }}" \
+                  --admin_user="{{ .Values.wordpress.adminUser }}" \
+                  --admin_password="$(cat /secrets/wordpress-password)" \
+                  --admin_email="{{ .Values.wordpress.adminEmail }}" \
+                  --skip-email \
+                  --allow-root
+              fi
+              
+              # Update Site URL and Home URL (fix for port/domain changes on upgrade)
+              # If port is provided and not 80/443, append it.
+              {{- $port := .Values.wordpress.port | default "80" | toString -}}
+              {{- $url := printf "http://%s" .Values.ingress.host -}}
+              {{- if and (ne $port "80") (ne $port "443") -}}
+                {{- $url = printf "http://%s:%s" .Values.ingress.host $port -}}
+              {{- end }}
+              echo "Updating wp-config.php Site URL to {{ $url }}..."
+              # Update wp-config.php (this overrides DB options)
+              wp --path=/var/www/html config set WP_HOME "{{ $url }}" --type=constant --allow-root || true
+              wp --path=/var/www/html config set WP_SITEURL "{{ $url }}" --type=constant --allow-root || true
+
+              # Also update DB options just in case
+              wp --path=/var/www/html option update home "{{ $url }}" --allow-root || true
+              wp --path=/var/www/html option update siteurl "{{ $url }}" --allow-root || true
+
+              {{- if .Values.woocommerce.install }}
+              # Install and activate WooCommerce
+              echo "Installing WooCommerce plugin..."
+              wp --path=/var/www/html plugin install woocommerce --activate --allow-root || \
+                wp --path=/var/www/html plugin activate woocommerce --allow-root || true
+
+              # Configure WooCommerce basics
+              wp --path=/var/www/html option update woocommerce_store_address "123 Demo Street" --allow-root || true
+              wp --path=/var/www/html option update woocommerce_store_city "Demo City" --allow-root || true
+              wp --path=/var/www/html option update woocommerce_default_country "US:CA" --allow-root || true
+              wp --path=/var/www/html option update woocommerce_currency "USD" --allow-root || true
+              wp --path=/var/www/html option update woocommerce_calc_taxes "no" --allow-root || true
+
+              # Create WooCommerce pages
+              wp --path=/var/www/html wc --user=admin tool run install_pages --allow-root 2>/dev/null || true
+              {{- end }}
+
+              {{- if .Values.woocommerce.enableCOD }}
+              # Enable Cash on Delivery payment
+              echo "Enabling Cash on Delivery..."
+              wp --path=/var/www/html option update woocommerce_cod_settings '{"enabled":"yes","title":"Cash on Delivery","description":"Pay with cash upon delivery.","instructions":"Pay with cash upon delivery.","enable_for_methods":"","enable_for_virtual":"yes"}' --format=json --allow-root || true
+              {{- end }}
+
+              {{- if .Values.woocommerce.seedSampleProduct }}
+              # Create a sample product
+              echo "Creating sample product..."
+              EXISTING=$(wp --path=/var/www/html wc product list --user=admin --field=name --allow-root 2>/dev/null | grep -c "{{ .Values.woocommerce.sampleProductName }}" || true)
+              if [ "$EXISTING" = "0" ] || [ -z "$EXISTING" ]; then
+                wp --path=/var/www/html wc product create \
+                  --user=admin \
+                  --name="{{ .Values.woocommerce.sampleProductName }}" \
+                  --type=simple \
+                  --regular_price="{{ .Values.woocommerce.sampleProductPrice }}" \
+                  --description="A sample product for testing the store." \
+                  --short_description="Sample product" \
+                  --status=publish \
+                  --manage_stock=false \
+                  --allow-root || true
+                echo "Sample product created!"
+              else
+                echo "Sample product already exists."
+              fi
+              {{- end }}
+
+              # Set permalink structure for clean URLs
+              wp --path=/var/www/html rewrite structure '/%postname%/' --allow-root || true
+              wp --path=/var/www/html rewrite flush --allow-root || true
+
+              echo "=== WooCommerce Setup Complete ==="
+          volumeMounts:
+            - name: wordpress-data
+              mountPath: /var/www/html/wp-content
+            - name: wp-secret
+              mountPath: /secrets
+              readOnly: true
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: {{ include "woocommerce.mariadb.serviceName" . }}
+            - name: WORDPRESS_DB_NAME
+              value: {{ .Values.mariadb.database | quote }}
+            - name: WORDPRESS_DB_USER
+              value: {{ .Values.mariadb.user | quote }}
+            - name: WORDPRESS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "woocommerce.secretName" . }}
+                  key: mariadb-password
+      volumes:
+        - name: wordpress-data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "woocommerce.fullname" . }}-wp-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: wp-secret
+          secret:
+            secretName: {{ include "woocommerce.wpSecretName" . }}

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "woocommerce.fullname" . }}-wp-config
+  labels:
+    {{- include "woocommerce.labels" . | nindent 4 }}
+data:
+  STORE_ID: {{ .Values.storeId | default .Release.Name | quote }}
+  WORDPRESS_SITE_TITLE: {{ .Values.wordpress.siteTitle | quote }}
+  WORDPRESS_ADMIN_USER: {{ .Values.wordpress.adminUser | quote }}
+  WORDPRESS_ADMIN_EMAIL: {{ .Values.wordpress.adminEmail | quote }}
+  WOOCOMMERCE_INSTALL: {{ .Values.woocommerce.install | quote }}
+  WOOCOMMERCE_SEED_PRODUCT: {{ .Values.woocommerce.seedSampleProduct | quote }}
+  WOOCOMMERCE_SAMPLE_PRODUCT_NAME: {{ .Values.woocommerce.sampleProductName | quote }}
+  WOOCOMMERCE_SAMPLE_PRODUCT_PRICE: {{ .Values.woocommerce.sampleProductPrice | quote }}
+  WOOCOMMERCE_ENABLE_COD: {{ .Values.woocommerce.enableCOD | quote }}

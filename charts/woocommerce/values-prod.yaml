@@ -1,0 +1,53 @@
+# Production values for WooCommerce chart
+# Used with: helm upgrade --install <release> ./charts/woocommerce -f charts/woocommerce/values-prod.yaml
+
+mariadb:
+  persistence:
+    storageClass: ""  # Use cluster default or specify (e.g., longhorn, csi-driver)
+    size: 5Gi
+
+persistence:
+  storageClass: ""
+  size: 5Gi
+
+ingress:
+  className: traefik
+  annotations:
+    traefik.ingress.kubernetes.io/router.tls: "true"
+  # host is overridden per-store by the orchestrator
+  tls: []
+  #  - secretName: store-tls
+  #    hosts:
+  #      - store.yourdomain.com
+
+wordpress:
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+mariadb:
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi
+
+resourceQuota:
+  enabled: true
+  cpu: "2"
+  memory: 4Gi
+  pods: "10"
+  pvcs: "5"
+
+limitRange:
+  enabled: true
+  defaultCpu: 300m
+  defaultMemory: 384Mi
+  defaultRequestCpu: 100m
+  defaultRequestMemory: 128Mi
